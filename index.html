@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Tappy — Telegram Game</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--tg-theme-bg-color, #1c1c1e);
+    color: var(--tg-theme-text-color, #fff);
+    min-height: 100vh;
+    user-select: none;
+  }
+  .app {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding-bottom: 40px;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    background: var(--tg-theme-secondary-bg-color, #2c2c2e);
+    border-radius: 14px;
+  }
+  .stat { display: flex; flex-direction: column; gap: 2px; }
+  .stat .label { font-size: 12px; opacity: 0.7; }
+  .stat .value { font-size: 20px; font-weight: 700; }
+  .vip-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    background: linear-gradient(135deg, #ffd700, #ff9500);
+    color: #000;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+  .field {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+    padding: 12px;
+    background: var(--tg-theme-secondary-bg-color, #2c2c2e);
+    border-radius: 14px;
+  }
+  .cell {
+    aspect-ratio: 1 / 1;
+    border-radius: 12px;
+    background: var(--tg-theme-bg-color, #1c1c1e);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.1s ease, background 0.2s;
+    border: 2px solid transparent;
+  }
+  .cell:active { transform: scale(0.92); }
+  .cell.lvl-0 { opacity: 0.25; cursor: default; }
+  .cell.lvl-1 { background: #3a5a3a; border-color: #4caf50; }
+  .cell.lvl-2 { background: #3a4a6a; border-color: #2196f3; }
+  .cell.lvl-3 { background: #5a3a6a; border-color: #9c27b0; }
+  .cell.lvl-4 { background: #6a5a2a; border-color: #ffd700; }
+  .cell .lvl { font-size: 10px; opacity: 0.8; }
+  .cell .income { font-size: 13px; }
+  .shop { display: flex; flex-direction: column; gap: 10px; }
+  .shop h3 { margin: 0 0 4px 0; font-size: 16px; opacity: 0.9; }
+  .shop-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 16px;
+    background: var(--tg-theme-secondary-bg-color, #2c2c2e);
+    border-radius: 14px;
+  }
+  .shop-item .info { display: flex; flex-direction: column; gap: 2px; }
+  .shop-item .title { font-weight: 600; font-size: 15px; }
+  .shop-item .desc { font-size: 12px; opacity: 0.7; }
+  .btn {
+    padding: 10px 16px;
+    border: none;
+    border-radius: 10px;
+    background: var(--tg-theme-button-color, #3390ec);
+    color: var(--tg-theme-button-text-color, #fff);
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn.secondary {
+    background: var(--tg-theme-secondary-bg-color, #2c2c2e);
+    color: var(--tg-theme-text-color, #fff);
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+
+  /* Модалка офлайн-дохода */
+  .modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.6);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 20px;
+  }
+  .modal-backdrop.show { display: flex; }
+  .modal {
+    background: var(--tg-theme-secondary-bg-color, #2c2c2e);
+    border-radius: 16px;
+    padding: 24px;
+    max-width: 320px;
+    width: 100%;
+    text-align: center;
+  }
+  .modal h2 { margin: 0 0 8px 0; font-size: 18px; }
+  .modal p { margin: 0 0 16px 0; opacity: 0.8; font-size: 14px; }
+  .modal .amount {
+    font-size: 32px;
+    font-weight: 800;
+    margin: 12px 0;
+    background: linear-gradient(135deg, #ffd700, #ff9500);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  /* Всплывающие "+N" при тапе */
+  .floaty {
+    position: absolute;
+    pointer-events: none;
+    font-weight: 700;
+    font-size: 16px;
+    color: #ffd700;
+    animation: floatUp 0.8s ease-out forwards;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+  }
+  @keyframes floatUp {
+    0%   { transform: translateY(0); opacity: 1; }
+    100% { transform: translateY(-40px); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="stat">
+      <span class="label">Баланс</span>
+      <span class="value" id="balance">0 ⭐</span>
+    </div>
+    <div class="stat" style="text-align:right;">
+      <span class="label">Уровень</span>
+      <span class="value" id="level">1 <span id="vipBadge" class="vip-badge" style="display:none;">VIP</span></span>
+    </div>
+  </div>
+
+  <div class="field" id="field"></div>
+
+  <div class="shop">
+    <h3>🛍 Магазин</h3>
+
+    <div class="shop-item">
+      <div class="info">
+        <span class="title">Стартовый пак</span>
+        <span class="desc">2 карты 4-го уровня</span>
+      </div>
+      <button class="btn" id="buyStarter">50 ⭐</button>
+    </div>
+
+    <div class="shop-item">
+      <div class="info">
+        <span class="title">VIP-статус</span>
+        <span class="desc">Вечный доход ×1.5</span>
+      </div>
+      <button class="btn" id="buyVip">150 ⭐</button>
+    </div>
+
+    <button class="btn secondary" id="resetBtn">Сбросить прогресс</button>
+  </div>
+</div>
+
+<!-- Модалка офлайн-дохода -->
+<div class="modal-backdrop" id="offlineModal">
+  <div class="modal">
+    <h2>👋 С возвращением!</h2>
+    <p>Пока тебя не было, карты работали:</p>
+    <div class="amount" id="offlineAmount">+0 ⭐</div>
+    <p id="offlineTime" style="font-size:12px;opacity:0.6;"></p>
+    <button class="btn" id="claimOffline">Забрать</button>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   1. ИНИЦИАЛИЗАЦИЯ TELEGRAM WEBAPP
+   ============================================================ */
+const tg = window.Telegram?.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  try { tg.enableClosingConfirmation(); } catch (e) {}
+}
+
+/* ============================================================
+   2. КОНСТАНТЫ И СОСТОЯНИЕ
+   ============================================================ */
+const STORAGE_KEY = 'tappy_save_v1';
+const FIELD_SIZE  = 25;            // 5x5
+const BASE_INCOME_PER_LVL = 1;     // доход в секунду с 1 клетки уровня L = L * BASE
+const OFFLINE_CAP_SEC = 60 * 60 * 8; // максимум 8 часов офлайн-дохода
+
+// Цена покупки клетки (для будущего апгрейда, сейчас не используется в магазине,
+// но зарезервируем — можно расширять).
+const UPGRADE_COST = (lvl) => 10 * Math.pow(2, lvl);
+
+// По умолчанию состояние
+function defaultState() {
+  const cells = new Array(FIELD_SIZE).fill(0); // 0 = нет карты
+  return {
+    balance: 0,
+    level: 1,
+    cells: cells,
+    vip: false,
+    lastOnline: Date.now(),
+    starterBought: false
+  };
+}
+
+let state = defaultState();
+
+/* ============================================================
+   3. СОХРАНЕНИЕ / ЗАГРУЗКА
+   ============================================================ */
+function saveState() {
+  state.lastOnline = Date.now();
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.warn('Save failed', e);
+  }
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaultState();
+    const parsed = JSON.parse(raw);
+    // Валидация
+    if (!parsed || !Array.isArray(parsed.cells) || parsed.cells.length !== FIELD_SIZE) {
+      return defaultState();
+    }
+    return {
+      balance: Number(parsed.balance) || 0,
+      level: Number(parsed.level) || 1,
+      cells: parsed.cells.map(v => Number(v) || 0),
+      vip: !!parsed.vip,
+      lastOnline: Number(parsed.lastOnline) || Date.now(),
+      starterBought: !!parsed.starterBought
+    };
+  } catch (e) {
+    return defaultState();
+  }
+}
+
+function resetState() {
+  state = defaultState();
+  saveState();
+  render();
+}
+
+/* ============================================================
+   4. РАСЧЁТ ДОХОДА
+   ============================================================ */
+function getVipMultiplier() {
+  return state.vip ? 1.5 : 1.0;
+}
+
+// Пассивный доход в секунду (все клетки суммарно)
+function getPassiveIncomePerSec() {
+  let sum = 0;
+  for (let i = 0; i < state.cells.length; i++) {
+    const lvl = state.cells[i];
+    if (lvl > 0) sum += lvl * BASE_INCOME_PER_LVL;
+  }
+  return sum * getVipMultiplier();
+}
+
+// Доход от одного тапа по клетке уровня L
+function getTapIncome(lvl) {
+  if (lvl <= 0) return 0;
+  return lvl * BASE_INCOME_PER_LVL * getVipMultiplier();
+}
+
+// Расчёт офлайн-дохода
+function calcOfflineEarnings() {
+  const now = Date.now();
+  let deltaSec = Math.floor((now - state.lastOnline) / 1000);
+  if (deltaSec < 5) return { earned: 0, seconds: 0 }; // меньше 5 сек — не считаем
+  if (deltaSec > OFFLINE_CAP_SEC) deltaSec = OFFLINE_CAP_SEC;
+  const perSec = getPassiveIncomePerSec();
+  const earned = Math.floor(perSec * deltaSec);
+  return { earned, seconds: deltaSec };
+}
+
+function formatDuration(sec) {
+  if (sec < 60) return sec + ' сек';
+  if (sec < 3600) return Math.floor(sec / 60) + ' мин';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h + ' ч ' + m + ' мин';
+}
+
+/* ============================================================
+   5. РЕНДЕР
+   ============================================================ */
+const fieldEl    = document.getElementById('field');
+const balanceEl  = document.getElementById('balance');
+const levelEl    = document.getElementById('level');
+const vipBadgeEl = document.getElementById('vipBadge');
+
+function render() {
+  // Баланс
+  balanceEl.textContent = Math.floor(state.balance) + ' ⭐';
+  // Уровень
+  levelEl.firstChild.nodeValue = state.level + ' ';
+  vipBadgeEl.style.display = state.vip ? 'inline-block' : 'none';
+
+  // Поле
+  fieldEl.innerHTML = '';
+  for (let i = 0; i < FIELD_SIZE; i++) {
+    const lvl = state.cells[i];
+    const cell = document.createElement('div');
+    cell.className = 'cell lvl-' + Math.min(lvl, 4);
+    cell.dataset.idx = i;
+
+    if (lvl === 0) {
+      cell.innerHTML = '<span class="lvl">—</span>';
+    } else {
+      const inc = getTapIncome(lvl);
+      cell.innerHTML =
+        '<span class="lvl">Lv ' + lvl + '</span>' +
+        '<span class="income">+' + formatNum(inc) + '</span>';
+    }
+    cell.addEventListener('click', onCellClick);
+    fieldEl.appendChild(cell);
+  }
+
+  // Кнопки магазина
+  document.getElementById('buyStarter').disabled = state.starterBought;
+  if (state.starterBought) {
+    document.getElementById('buyStarter').textContent = 'Куплено';
+  }
+
+  const buyVipBtn = document.getElementById('buyVip');
+  buyVipBtn.disabled = state.vip;
+  if (state.vip) buyVipBtn.textContent = 'Активен';
+}
+
+function formatNum(n) {
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
+  return Math.floor(n).toString();
+}
+
+/* ============================================================
+   6. ТАПЫ ПО КЛЕТКАМ
+   ============================================================ */
+function onCellClick(e) {
+  const idx = Number(e.currentTarget.dataset.idx);
+  const lvl = state.cells[idx];
+  if (lvl <= 0) return;
+
+  const inc = getTapIncome(lvl);
+  state.balance += inc;
+
+  // Визуальный "+N"
+  showFloaty(e.currentTarget, '+' + formatNum(inc));
+
+  render();
+  saveState();
+}
+
+function showFloaty(anchor, text) {
+  const rect = anchor.getBoundingClientRect();
+  const f = document.createElement('div');
+  f.className = 'floaty';
+  f.textContent = text;
+  f.style.left = (rect.left + rect.width / 2 - 15) + 'px';
+  f.style.top  = (rect.top + window.scrollY) + 'px';
+  document.body.appendChild(f);
+  setTimeout(() => f.remove(), 800);
+}
+
+/* ============================================================
+   7. ПАССИВНЫЙ ДОХОД (ТИКЕР)
+   ============================================================ */
+setInterval(() => {
+  const perSec = getPassiveIncomePerSec();
+  if (perSec > 0) {
+    // Начисляем за 1 секунду
+    state.balance += perSec;
+    balanceEl.textContent = Math.floor(state.balance) + ' ⭐';
+  }
+}, 1000);
+
+// Автосохранение каждые 5 секунд
+setInterval(saveState, 5000);
+// Сохранение при уходе со страницы
+window.addEventListener('beforeunload', saveState);
+window.addEventListener('pagehide', saveState);
+if (tg) {
+  tg.onEvent('close', saveState);
+}
+
+/* ============================================================
+   8. ОФЛАЙН-ДОХОД ПРИ ПОВТОРНОМ ВХОДЕ
+   ============================================================ */
+function showOfflineModal(earned, seconds) {
+  document.getElementById('offlineAmount').textContent = '+' + formatNum(earned) + ' ⭐';
+  document.getElementById('offlineTime').textContent = 'Прошло: ' + formatDuration(seconds);
+  document.getElementById('offlineModal').classList.add('show');
+}
+
+function claimOffline() {
+  const { earned, seconds } = calcOfflineEarnings();
+  if (earned > 0) {
+    state.balance += earned;
+    saveState();
+    render();
+  }
+  document.getElementById('offlineModal').classList.remove('show');
+}
+
+document.getElementById('claimOffline').addEventListener('click', claimOffline);
+
+/* ============================================================
+   9. ПОКУПКИ ЧЕРЕЗ openInvoice (С FALLBACK ДЛЯ ПРЕВЬЮ)
+   ============================================================ */
+
+/**
+ * Универсальная функция оплаты:
+ *  - Если запущено внутри Telegram и доступен openInvoice — используется он.
+ *  - Иначе (превью в обычном браузере) — показывается confirm() для теста.
+ *
+ * resolve(true)  — оплата успешна/подтверждена
+ * resolve(false) — отменено
+ */
+function requestPayment(title, amountStars) {
+  return new Promise((resolve) => {
+    const tgWA = window.Telegram?.WebApp;
+    const hasOpenInvoice = tgWA && typeof tgWA.openInvoice === 'function';
+
+    // В реальном Telegram-боте у вас должен быть получен invoice link от Bot API
+    // (getStarTransactions / createInvoiceLink). Здесь используем плейсхолдер,
+    // который в превью всё равно не откроется — сработает fallback.
+    const invoiceUrl = 'https://t.me/$/test_invoice_' + amountStars;
+
+    if (hasOpenInvoice && tgWA.initData && tgWA.initData.length > 0) {
+      // Реальный запуск внутри Telegram
+      try {
+        tgWA.openInvoice(invoiceUrl, (status) => {
+          // status: "paid" | "cancelled" | "failed" | "pending"
+          console.log('[Invoice] status:', status);
+          resolve(status === 'paid' || status === 'pending');
+        });
+        return;
+      } catch (err) {
+        console.warn('[Invoice] openInvoice error, falling back to test confirm', err);
+      }
+    }
+
+    // Fallback для превью / тестов
+    const ok = confirm(
+      '🧪 ТЕСТОВЫЙ РЕЖИМ (превью)\n\n' +
+      'Покупка: ' + title + '\n' +
+      'Цена: ' + amountStars + ' ⭐\n\n' +
+      'Подтвердить покупку?'
+    );
+    resolve(ok);
+  });
+}
+
+/* ---- Стартовый пак ---- */
+document.getElementById('buyStarter').addEventListener('click', async () => {
+  if (state.starterBought) return;
+  if (state.balance < 50) {
+    alert('Недостаточно звёзд. Нужно 50 ⭐');
+    return;
+  }
+
+  const ok = await requestPayment('Стартовый пак: 2 карты 4 ур.', 50);
+  if (!ok) return;
+
+  // Снимаем оплату и выдаём награду
+  state.balance -= 50;
+
+  // Находим 2 свободные клетки и ставим в них карты 4-го уровня
+  let placed = 0;
+  for (let i = 0; i < state.cells.length && placed < 2; i++) {
+    if (state.cells[i] === 0) {
+      state.cells[i] = 4;
+      placed++;
+    }
+  }
+  state.starterBought = true;
+
+  saveState();
+  render();
+
+  if (tg) {
+    try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
+  }
+});
+
+/* ---- VIP-статус ---- */
+document.getElementById('buyVip').addEventListener('click', async () => {
+  if (state.vip) return;
+  if (state.balance < 150) {
+    alert('Недостаточно звёзд. Нужно 150 ⭐');
+    return;
+  }
+
+  const ok = await requestPayment('VIP-статус: вечный доход ×1.5', 150);
+  if (!ok) return;
+
+  state.balance -= 150;
+  state.vip = true;
+
+  saveState();
+  render();
+
+  if (tg) {
+    try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
+  }
+});
+
+/* ---- Сброс ---- */
+document.getElementById('resetBtn').addEventListener('click', () => {
+  if (confirm('Сбросить весь прогресс?')) {
+    resetState();
+  }
+});
+
+/* ============================================================
+   10. СТАРТ
+   ============================================================ */
+state = loadState();
+
+// Офлайн-доход при повторном входе
+const offline = calcOfflineEarnings();
+if (offline.earned > 0) {
+  // Сразу показываем модалку, но баланс начислим только после нажатия "Забрать"
+  render();
+  showOfflineModal(offline.earned, offline.seconds);
+} else {
+  render();
+}
+</script>
+</body>
+</html>
